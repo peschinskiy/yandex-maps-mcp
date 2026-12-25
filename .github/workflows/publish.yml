@@ -48,23 +48,3 @@ jobs:
           esac
       - if: steps.registry.outputs.publish == 'true'
         run: npm ci && npm publish --access public
-
-  github:
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          registry-url: https://npm.pkg.github.com/
-          scope: '@peschinskiy'
-      - run: npm ci
-      - name: Set scoped name in this checkout only
-        run: npm pkg set name=@peschinskiy/yandex-maps-mcp publishConfig.registry=https://npm.pkg.github.com/
-      - run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

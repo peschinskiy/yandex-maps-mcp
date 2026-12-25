@@ -111,8 +111,7 @@ See [Usage as HTTP Server](#usage-as-http-server) for server setup.
    ```
 
 For a local build, use `node` as the client command and the absolute path to
-`dist/index.js` as its only argument. Existing GitHub Packages installations
-can continue using `@peschinskiy/yandex-maps-mcp`.
+`dist/index.js` as its only argument.
 
 ### Tests
 
