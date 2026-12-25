@@ -1,4 +1,4 @@
-name: Publish packages
+name: Publish to npm
 
 on:
   release:
@@ -13,8 +13,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Check release tag
@@ -32,19 +32,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Skip versions already published manually
-        id: registry
-        run: |
-          version=$(node -p "require('./package.json').version")
-          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/yandex-maps-mcp/$version")
-          case "$status" in
-            200) echo "Already published $version" ;;
-            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "Unexpected registry status $status"; exit 1 ;;
-          esac
-      - if: steps.registry.outputs.publish == 'true'
-        run: npm ci && npm publish --access public
+      - run: npm ci
+      - run: npm publish --access public --provenance

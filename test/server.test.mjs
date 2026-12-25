@@ -28,7 +28,7 @@ test('stdio preserves handshake, tool names, response shapes and protects keys',
   }
   const info = await send('initialize', init);
   assert.equal(info.protocolVersion, init.protocolVersion);
-  assert.equal(info.serverInfo.version, '0.2.1');
+  assert.equal(info.serverInfo.version, '0.2.2');
   assert.deepEqual((await send('tools/list')).tools.map(tool => tool.name), names);
   const call = (name, args) => send('tools/call', { name, arguments: { lang: 'en_US', ...args } });
   const coords = { latitude: 55, longitude: 37 };

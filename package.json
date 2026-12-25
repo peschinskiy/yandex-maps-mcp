@@ -1,6 +1,6 @@
 {
   "name": "yandex-maps-mcp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "MCP server for using the Yandex Maps API",
   "author": "Igor Peschinskiy",
   "homepage": "https://github.com/peschinskiy/yandex-maps-mcp",
