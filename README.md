@@ -1,5 +1,8 @@
 # Yandex Maps MCP Server
 
+[![npm version](https://img.shields.io/npm/v/yandex-maps-mcp)](https://www.npmjs.com/package/yandex-maps-mcp)
+[![Monthly downloads](https://img.shields.io/npm/dm/yandex-maps-mcp)](https://www.npmjs.com/package/yandex-maps-mcp)
+
 MCP Server for the Yandex Maps API.
 
 > "Show me the map of Berlin"
@@ -58,7 +61,35 @@ To generate API keys:
 3. Navigate to API's dashboard page and copy API key there
 4. Repeat from step 2 for Static API.
 
-### Local Run
+### Quick start with npm (stdio)
+
+Install Node.js with npm, then add the following entry to your client's
+`mcpServers` configuration. Replace both placeholders with your Yandex API keys.
+If you already have other servers, keep their entries.
+
+```json
+{
+  "mcpServers": {
+    "yandex-maps": {
+      "command": "npx",
+      "args": ["-y", "yandex-maps-mcp@latest"],
+      "env": {
+        "YANDEX_MAPS_API_KEY": "<YOUR_GEOCODER_API_KEY>",
+        "YANDEX_MAPS_STATIC_API_KEY": "<YOUR_STATIC_API_KEY>"
+      }
+    }
+  }
+}
+```
+
+Restart the client and check that `maps_geocode`, `maps_reverse_geocode` and
+`maps_render` appear in its tools list.
+
+[ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+connects over HTTP through an HTTPS endpoint or a supported tunnel.
+See [Usage as HTTP Server](#usage-as-http-server) for server setup.
+
+### Run from source
 
 1. Clone the repository
 2. Install dependencies:
@@ -74,31 +105,22 @@ To generate API keys:
    ```bash
    npm run build
    ```
-4. Run the server:
+5. Run the server:
    ```bash
    node dist/index.js
    ```
 
-### Usage with Claude Desktop (stdio)
+For a local build, use `node` as the client command and the absolute path to
+`dist/index.js` as its only argument. Existing GitHub Packages installations
+can continue using `@peschinskiy/yandex-maps-mcp`.
 
-Add the following to your `claude_desktop_config.json`:
+### Tests
 
-```json
-{
-  "mcpServers": {
-    "yandex-maps": {
-      "command": "node",
-      "args": [
-        "path/to/index.js"
-      ],
-      "env": {
-        "YANDEX_MAPS_API_KEY": "<YOUR_GEOCODER_API_KEY>",
-        "YANDEX_MAPS_STATIC_API_KEY": "<YOUR_STATIC_API_KEY>"
-      }
-    }
-  }
-}
-```
+Run `npm test` for offline regression tests. With both API keys exported,
+`npm run test:e2e` starts the local server over stdio and calls all three tools.
+Use `npm run test:e2e -- --http` to test an already running local HTTP server
+with the same port and token. Each live run uses two Geocoder requests and
+one Static Maps request.
 
 ### Usage as HTTP Server
 

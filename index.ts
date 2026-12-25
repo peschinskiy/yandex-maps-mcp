@@ -8,6 +8,7 @@ import {
   ListToolsRequestSchema,
   Tool,
 } from "@modelcontextprotocol/sdk/types.js";
+import { timingSafeEqual } from "node:crypto";
 import fetch from "node-fetch";
 import { createServer, IncomingMessage, ServerResponse } from "http";
 
@@ -100,6 +101,12 @@ function getStaticApiKey(): string {
 
 const YANDEX_MAPS_API_KEY = getApiKey();
 const YANDEX_MAPS_STATIC_API_KEY = getStaticApiKey();
+
+// Fetch errors can include the full request URL, including its API key.
+function safeError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/([?&]apikey=)[^&\s]*/gi, "$1[redacted]");
+}
 
 // Tool definitions
 const GEOCODE_TOOL: Tool = {
@@ -251,7 +258,7 @@ async function handleGeocode(country: string, lang: string, state?: string, city
     return {
       content: [{
         type: "text",
-        text: `Geocoding failed: ${(data as any).message || 'Unknown error'}`
+        text: `Geocoding failed: ${safeError((data as any).message || 'Unknown error')}`
       }],
       isError: true
     };
@@ -299,7 +306,7 @@ async function handleReverseGeocode(latitude: number, longitude: number, lang: s
     return {
       content: [{
         type: "text",
-        text: `Reverse geocoding failed: ${(data as any).message || 'Unknown error'}`
+        text: `Reverse geocoding failed: ${safeError((data as any).message || 'Unknown error')}`
       }],
       isError: true
     };
@@ -369,7 +376,7 @@ async function handleRenderMap(
       return {
         content: [{
           type: "text",
-          text: `Failed to fetch map image: ${response.status} ${response.statusText}\n${errorText}`
+          text: `Failed to fetch map image: ${response.status} ${response.statusText}\n${safeError(errorText)}`
         }],
         isError: true
       };
@@ -396,7 +403,7 @@ async function handleRenderMap(
     return {
       content: [{
         type: "text",
-        text: `Error rendering map: ${error instanceof Error ? error.message : String(error)}`
+        text: `Error rendering map: ${safeError(error)}`
       }],
       isError: true
     };
@@ -408,7 +415,7 @@ function createMCPServer() {
   const server = new Server(
     {
       name: "mcp-server/yandex-maps",
-      version: "0.1.0",
+      version: "0.2.1",
     },
     {
       capabilities: {
@@ -472,7 +479,7 @@ function createMCPServer() {
       return {
         content: [{
           type: "text",
-          text: `Error: ${error instanceof Error ? error.message : String(error)}`
+          text: `Error: ${safeError(error)}`
         }],
         isError: true
       };
@@ -501,7 +508,9 @@ function authenticateRequest(req: IncomingMessage): boolean {
     ? authHeader.slice(7)
     : authHeader;
 
-  return token === authToken;
+  const supplied = Buffer.from(token);
+  const expected = Buffer.from(authToken);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
 // HTTP request handler
@@ -535,9 +544,10 @@ async function handleHTTPRequest(req: IncomingMessage, res: ServerResponse) {
   }
 
   // Read request body
+  req.setEncoding('utf8');
   let body = '';
   req.on('data', chunk => {
-    body += chunk.toString();
+    body += chunk;
   });
 
   req.on('end', async () => {
@@ -551,15 +561,13 @@ async function handleHTTPRequest(req: IncomingMessage, res: ServerResponse) {
       });
 
       await server.connect(transport);
+      // Register before sending the response, which may close immediately.
+      const close = () => void server.close().catch(err => console.error(safeError(err)));
+      if (res.destroyed) return close();
+      res.once('close', close);
       await transport.handleRequest(req, res, parsedBody);
-
-      // Clean up on request close
-      res.on('close', () => {
-        transport.close();
-        server.close();
-      });
     } catch (error) {
-      console.error('Error handling MCP request:', error);
+      console.error('Error handling MCP request:', safeError(error));
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({

@@ -1,6 +1,6 @@
 {
-  "name": "@peschinskiy/yandex-maps-mcp",
-  "version": "0.1.0",
+  "name": "yandex-maps-mcp",
+  "version": "0.2.1",
   "description": "MCP server for using the Yandex Maps API",
   "author": "Igor Peschinskiy",
   "homepage": "https://github.com/peschinskiy/yandex-maps-mcp",
@@ -10,23 +10,31 @@
     "yandex-maps-mcp": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist/index.js"
   ],
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com/"
+    "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "build": "tsc && shx chmod +x dist/*.js",
     "prepare": "npm run build",
-    "watch": "tsc --watch"
+    "watch": "tsc --watch",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:e2e": "npm run build && node test/live.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.21.1",
+    "@hono/node-server": "^1.19.20",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node-fetch": "^2.6.12",
     "node-fetch": "^3.3.2"
   },
   "devDependencies": {
     "shx": "^0.3.4",
     "typescript": "^5.6.2"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/peschinskiy/yandex-maps-mcp.git"
   }
 }

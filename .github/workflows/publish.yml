@@ -1,0 +1,70 @@
+name: Publish packages
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency: publish-${{ github.event.release.tag_name }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check release tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test "$TAG" = "$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm test
+      - run: npm pack --dry-run
+
+  npm:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Skip versions already published manually
+        id: registry
+        run: |
+          version=$(node -p "require('./package.json').version")
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/yandex-maps-mcp/$version")
+          case "$status" in
+            200) echo "Already published $version" ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Unexpected registry status $status"; exit 1 ;;
+          esac
+      - if: steps.registry.outputs.publish == 'true'
+        run: npm ci && npm publish --access public
+
+  github:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com/
+          scope: '@peschinskiy'
+      - run: npm ci
+      - name: Set scoped name in this checkout only
+        run: npm pkg set name=@peschinskiy/yandex-maps-mcp publishConfig.registry=https://npm.pkg.github.com/
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
