@@ -15,37 +15,60 @@ MCP Server for the Yandex Maps API.
 
 ## Tools
 
-1. `maps_geocode`
-   - Convert address to coordinates
-   - Inputs:
-     - `country` (string) - The country name
-     - `lang` (string) - Language code (e.g., 'ru_RU', 'en_US')
-     - `state` (string, optional) - The state, region or province name
-     - `city` (string, optional) - The city or locality name
-     - `district` (string, optional) - The district or neighborhood within the city
-     - `street` (string, optional) - The street name
-     - `house_number` (string, optional) - The house or building number
-   - Returns: location, formatted_address, address_components
+All tools require `lang`, for example `ru_RU` or `en_US`.
 
-2. `maps_reverse_geocode`
-   - Convert coordinates to address
-   - Inputs:
-     - `latitude` (number)
-     - `longitude` (number)
-     - `lang` (string) - Language code (e.g., 'ru_RU', 'en_US')
-   - Returns: location, formatted_address, address_components
+### `maps_geocode`
 
-3. `maps_render`
-   - Render a map as a png image
-   - Inputs:
-     - `latitude` (number) - Latitude coordinate of map center
-     - `longitude` (number) - Longitude coordinate of map center
-     - `latitude_span` (number) - Height of map image in degrees
-     - `longitude_span` (number) - Width of map image in degrees
-     - `lang` (string) - Language code (e.g., 'ru_RU', 'en_US')
-     - `placemarks` (array, optional) - Array of placemarks to display on the map with style "pm2rdm"
-       - Each placemark should have `latitude` and `longitude` properties
-   - Returns: PNG image of the map
+Supply either a free-form `query` or a `country` with optional `state`, `city`,
+`district`, `street` and `house_number`. For ambiguous addresses, request
+multiple candidates.
+
+```json
+{
+  "query": "Springfield, USA",
+  "lang": "en_US",
+  "limit": 3,
+  "include_metadata": true
+}
+```
+
+With `limit` omitted or set to 1, the result is a single address. Values from
+2 to 10 return `{ "results": [...] }` in Yandex's order, even when only one
+candidate matches. No matches produce a tool error.
+
+### `maps_reverse_geocode`
+
+Supply `latitude` and `longitude` in degrees to get a single address.
+For example, use `{"latitude":55.75,"longitude":37.62,"lang":"ru_RU"}`.
+
+Both geocoding tools return JSON as text and the same object in
+`structuredContent`. An address contains `location` (`{ "lng": ..., "lat": ... }`
+or `null`), `formatted_address` and `address_components`. Set `include_metadata`
+to `true` to include Yandex's `kind` and `precision` when available. For example,
+`near` can indicate a nearby house instead of the requested number.
+See [Yandex match precision](https://yandex.com/maps-api/docs/geocoder-api/response.html).
+
+### `maps_render`
+
+Returns a map image. To set the viewport explicitly, provide center
+`latitude` and `longitude` plus non-negative `latitude_span` and `longitude_span`
+in degrees. Placemarks are optional in this mode. Omit all four viewport
+fields to let Yandex fit the map to one or more placemarks.
+
+```json
+{
+  "lang": "ru_RU",
+  "placemarks": [
+    { "latitude": 55.752, "longitude": 37.617, "number": 1 },
+    { "latitude": 55.729, "longitude": 37.601, "color": "blue", "number": 2 }
+  ]
+}
+```
+
+Use up to 100 placemarks. Each requires `latitude` and `longitude`.
+Optional fields are `number` (1–99) and `color` (red by default, blue, green,
+orange, purple, yellow, pink, white or gray). A null color or number uses the default
+red or unnumbered marker, respectively. See [Yandex placemarks](https://yandex.com/maps-api/docs/static-api/request/markers.html).
 
 ## Setup
 
@@ -122,7 +145,9 @@ Run `npm test` for offline regression tests. With both API keys exported,
 `npm run test:e2e` starts the local server over stdio and calls all three tools.
 Use `npm run test:e2e -- --http` to test an already running local HTTP server
 with the same port and token. Each live run uses two Geocoder requests and
-one Static Maps request.
+one Static Maps request. Add `--extended` after the npm argument separator
+(for example, `npm run test:e2e -- --extended`) for one additional geocoding
+request and one additional map request covering candidates and numbered pins.
 
 ### Usage as HTTP Server
 

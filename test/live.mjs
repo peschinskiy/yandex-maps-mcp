@@ -45,9 +45,15 @@ async function call(name, args) {
 	if (result.isError) {
 		const message = result.content[0]?.text ?? "";
 		const reason = message.match(
-			/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|\b[45]\d\d\b|forbidden|invalid (?:api )?key|no results found|unauthorized/i,
+			/ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|timed out|invalid JSON|\b[45]\d\d\b|forbidden|invalid (?:api )?key|no results found|unauthorized/i,
 		);
 		throw new Error(reason?.[0] ?? "check API access and quota");
+	}
+	if (name !== "maps_render" && process.argv.includes("--extended")) {
+		assert.deepEqual(
+			result.structuredContent,
+			JSON.parse(result.content[0].text),
+		);
 	}
 	return result.content[0];
 }
@@ -98,16 +104,31 @@ try {
 			longitude_span: 0.01,
 			placemarks: [coords],
 		});
-		assert.equal(image.type, "image");
-		assert.match(image.mimeType, /^image\//);
-		const bytes = Buffer.from(image.data, "base64");
-		assert(
-			bytes.length > 100 &&
-				/^(89504e470d0a1a0a|ffd8ff)/.test(bytes.toString("hex", 0, 8)),
-			"Expected PNG or JPEG",
-		);
-		console.log("Received map image, %d bytes", bytes.length);
+		verifyImage(image);
 	});
+	if (process.argv.includes("--extended")) {
+		await check("free-form candidates", async () => {
+			const item = await call("maps_geocode", {
+				query: "Красная площадь, Москва",
+				limit: 3,
+				include_metadata: true,
+			});
+			const { results } = JSON.parse(item.text);
+			assert(results.length >= 1 && results.length <= 3);
+			assert.equal(typeof results[0].kind, "string");
+			address({ type: "text", text: JSON.stringify(results[0]) });
+		});
+		await check("automatic map viewport", async () => {
+			verifyImage(
+				await call("maps_render", {
+					placemarks: [
+						{ ...coords, number: 1 },
+						{ latitude: 55.729, longitude: 37.601, color: "blue", number: 2 },
+					],
+				}),
+			);
+		});
+	}
 } finally {
 	await client.close();
 }
@@ -120,4 +141,16 @@ async function check(name, run) {
 		console.error("FAIL", name, error.message);
 		process.exitCode = 1;
 	}
+}
+
+function verifyImage(image) {
+	assert.equal(image.type, "image");
+	assert.match(image.mimeType, /^image\//);
+	const bytes = Buffer.from(image.data, "base64");
+	assert(
+		bytes.length > 100 &&
+			/^(89504e470d0a1a0a|ffd8ff)/.test(bytes.toString("hex", 0, 8)),
+		"Expected PNG or JPEG",
+	);
+	console.log("Received map image, %d bytes", bytes.length);
 }

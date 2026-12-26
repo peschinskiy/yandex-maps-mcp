@@ -14,76 +14,7 @@ import {
 	ListToolsRequestSchema,
 	type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import fetch from "node-fetch";
-
-// Response interfaces
-interface YandexMapsResponse {
-	status: string;
-	error_message?: string;
-}
-
-interface GeocodeResponse extends YandexMapsResponse {
-	response: {
-		GeoObjectCollection: {
-			metaDataProperty: {
-				GeocoderResponseMetaData: {
-					request: string;
-					results: string;
-					found: string;
-				};
-			};
-			featureMember: Array<{
-				GeoObject: {
-					metaDataProperty: {
-						GeocoderMetaData: {
-							precision: string;
-							text: string;
-							kind: string;
-							Address: {
-								country_code: string;
-								formatted: string;
-								Components: Array<{
-									kind: string;
-									name: string;
-								}>;
-							};
-							AddressDetails: {
-								Country: {
-									AddressLine: string;
-									CountryNameCode: string;
-									CountryName: string;
-									AdministrativeArea?: {
-										AdministrativeAreaName: string;
-										Locality?: {
-											LocalityName: string;
-											Thoroughfare?: {
-												ThoroughfareName: string;
-												Premise?: {
-													PremiseNumber: string;
-												};
-											};
-										};
-									};
-								};
-							};
-						};
-					};
-					description: string;
-					name: string;
-					boundedBy: {
-						Envelope: {
-							lowerCorner: string;
-							upperCorner: string;
-						};
-					};
-					Point: {
-						pos: string;
-					};
-				};
-			}>;
-		};
-	};
-}
+import fetch, { type Response } from "node-fetch";
 
 function getApiKey(): string {
 	const apiKey = process.env.YANDEX_MAPS_API_KEY;
@@ -112,14 +43,83 @@ function safeError(error: unknown): string {
 	return message.replace(/([?&]apikey=)[^&\s]*/gi, "$1[redacted]");
 }
 
+const annotations = {
+	readOnlyHint: true,
+	destructiveHint: false,
+	openWorldHint: true,
+};
+const colors = new Map([
+	["red", "rd"],
+	["blue", "bl"],
+	["green", "gn"],
+	["orange", "or"],
+	["purple", "vv"],
+	["yellow", "yw"],
+	["pink", "pn"],
+	["white", "wt"],
+	["gray", "gr"],
+]);
+const latitude = { type: "number", minimum: -90, maximum: 90 };
+const longitude = { type: "number", minimum: -180, maximum: 180 };
+const metadata = {
+	type: "boolean",
+	description: "Include kind and house match precision when available.",
+};
+const addressSchema = {
+	type: "object" as const,
+	properties: {
+		location: {
+			type: ["object", "null"],
+			properties: { lng: longitude, lat: latitude },
+			required: ["lng", "lat"],
+		},
+		formatted_address: { type: "string" },
+		address_components: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: { kind: { type: "string" }, name: { type: "string" } },
+				required: ["kind", "name"],
+			},
+		},
+		kind: { type: "string" },
+		precision: { type: "string" },
+	},
+	required: ["location", "formatted_address", "address_components"],
+};
+
 // Tool definitions
 const GEOCODE_TOOL: Tool = {
 	name: "maps_geocode",
 	description:
-		"Convert an address into geographic coordinates using individual address components",
+		"Geocode a free-form query or address components starting with country. Use limit > 1 for ambiguous addresses.",
+	annotations,
+	outputSchema: {
+		type: "object",
+		oneOf: [
+			addressSchema,
+			{
+				type: "object",
+				properties: { results: { type: "array", items: addressSchema } },
+				required: ["results"],
+			},
+		],
+	},
 	inputSchema: {
 		type: "object",
 		properties: {
+			query: {
+				type: "string",
+				description: "Free-form address instead of individual components.",
+			},
+			limit: {
+				type: "integer",
+				minimum: 1,
+				maximum: 10,
+				default: 1,
+				description: "Above 1, return a results array.",
+			},
+			include_metadata: metadata,
 			country: {
 				type: "string",
 				description: "The country name",
@@ -149,24 +149,21 @@ const GEOCODE_TOOL: Tool = {
 				description: "Language code, e.g. 'ru_RU', 'en_US'",
 			},
 		},
-		required: ["country", "lang"],
+		required: ["lang"],
 	},
 };
 
 const REVERSE_GEOCODE_TOOL: Tool = {
 	name: "maps_reverse_geocode",
-	description: "Convert coordinates into an address",
+	description: "Find the nearest address for a latitude and longitude.",
+	annotations,
+	outputSchema: addressSchema,
 	inputSchema: {
 		type: "object",
 		properties: {
-			latitude: {
-				type: "number",
-				description: "Latitude coordinate",
-			},
-			longitude: {
-				type: "number",
-				description: "Longitude coordinate",
-			},
+			latitude,
+			longitude,
+			include_metadata: metadata,
 			lang: {
 				type: "string",
 				description: "Language code, e.g. 'ru_RU', 'en_US'",
@@ -178,56 +175,40 @@ const REVERSE_GEOCODE_TOOL: Tool = {
 
 const RENDER_MAP_TOOL: Tool = {
 	name: "maps_render",
-	description: "Render a map as a png image",
+	description:
+		"Render a map image. Supply center and both spans in degrees, or omit all four to fit the placemarks automatically.",
+	annotations,
 	inputSchema: {
 		type: "object",
 		properties: {
-			latitude: {
-				type: "number",
-				description: "Latitude coordinate of map center",
-			},
-			longitude: {
-				type: "number",
-				description: "Longitude coordinate of map center",
-			},
-			latitude_span: {
-				type: "number",
-				description: "Height of map image in degrees",
-			},
-			longitude_span: {
-				type: "number",
-				description: "Width of map image in degrees",
-			},
+			latitude,
+			longitude,
+			latitude_span: { type: "number", minimum: 0, maximum: 180 },
+			longitude_span: { type: "number", minimum: 0, maximum: 360 },
 			lang: {
 				type: "string",
 				description: "Language code, e.g. 'ru_RU', 'en_US'",
 			},
 			placemarks: {
 				type: "array",
-				description: "Array of placemarks to display on the map",
+				maxItems: 100,
 				items: {
 					type: "object",
 					properties: {
-						latitude: {
-							type: "number",
-							description: "Latitude coordinate of the placemark",
+						latitude,
+						longitude,
+						color: {
+							type: ["string", "null"],
+							enum: [...colors.keys(), null],
+							default: "red",
 						},
-						longitude: {
-							type: "number",
-							description: "Longitude coordinate of the placemark",
-						},
+						number: { type: ["integer", "null"], minimum: 1, maximum: 99 },
 					},
 					required: ["latitude", "longitude"],
 				},
 			},
 		},
-		required: [
-			"latitude",
-			"longitude",
-			"latitude_span",
-			"longitude_span",
-			"lang",
-		],
+		required: ["lang"],
 	},
 };
 
@@ -240,233 +221,280 @@ const MAPS_TOOLS = [
 const YANDEX_MAPS_GEOCODER_BASE_URL = "https://geocode-maps.yandex.ru/1.x/";
 const YANDEX_MAPS_STATIC_BASE_URL = "https://static-maps.yandex.ru/v1";
 
-// API handlers
-async function handleGeocode(
-	country: string,
-	lang: string,
-	state?: string,
-	city?: string,
-	district?: string,
-	street?: string,
-	house_number?: string,
-) {
-	// Combine the address components into a single string, filtering out undefined values
-	const addressParts = [
-		house_number,
-		street,
-		district,
-		city,
-		state,
-		country,
-	].filter((part) => part !== undefined && part !== "");
+type Args = Record<string, unknown>;
 
-	const address = addressParts.join(", ");
-
-	const url = new URL(YANDEX_MAPS_GEOCODER_BASE_URL);
-	url.searchParams.append("geocode", address);
-	url.searchParams.append("format", "json");
-	url.searchParams.append("results", "1");
-	url.searchParams.append("lang", lang);
-	url.searchParams.append("apikey", YANDEX_MAPS_API_KEY);
-
-	const response = await fetch(url.toString());
-	const data = (await response.json()) as GeocodeResponse;
-
-	// Check for API errors
-	if ("error" in data) {
-		return {
-			content: [
-				{
-					type: "text",
-					text: `Geocoding failed: ${safeError((data as any).message || "Unknown error")}`,
-				},
-			],
-			isError: true,
-		};
-	}
-
-	if (
-		!data.response ||
-		data.response.GeoObjectCollection.featureMember.length === 0
-	) {
-		return {
-			content: [
-				{
-					type: "text",
-					text: `Geocoding failed: No results found`,
-				},
-			],
-			isError: true,
-		};
-	}
-
-	const geoObject =
-		data.response.GeoObjectCollection.featureMember[0].GeoObject;
-	const point = geoObject.Point?.pos.split(" ").map(Number); // Format: "longitude latitude"
-
-	return {
-		content: [
-			{
-				type: "text",
-				text: JSON.stringify(
-					{
-						location: point ? { lng: point[0], lat: point[1] } : null,
-						formatted_address: geoObject.metaDataProperty.GeocoderMetaData.text,
-						address_components:
-							geoObject.metaDataProperty.GeocoderMetaData.Address.Components,
-					},
-					null,
-					2,
-				),
-			},
-		],
-		isError: false,
-	};
+function inRange(value: unknown, min: number, max: number): value is number {
+	return typeof value === "number" && value >= min && value <= max;
 }
 
-async function handleReverseGeocode(
-	latitude: number,
-	longitude: number,
-	lang: string,
-) {
-	const url = new URL(YANDEX_MAPS_GEOCODER_BASE_URL);
-	url.searchParams.append("geocode", `${longitude},${latitude}`);
-	url.searchParams.append("format", "json");
-	url.searchParams.append("results", "1");
-	url.searchParams.append("lang", lang);
-	url.searchParams.append("apikey", YANDEX_MAPS_API_KEY);
-
-	const response = await fetch(url.toString());
-	const data = (await response.json()) as GeocodeResponse;
-
-	// Check for API errors
-	if ("error" in data) {
-		return {
-			content: [
-				{
-					type: "text",
-					text: `Reverse geocoding failed: ${safeError((data as any).message || "Unknown error")}`,
-				},
-			],
-			isError: true,
-		};
-	}
-
-	if (
-		!data.response ||
-		data.response.GeoObjectCollection.featureMember.length === 0
-	) {
-		return {
-			content: [
-				{
-					type: "text",
-					text: `Reverse geocoding failed: No results found`,
-				},
-			],
-			isError: true,
-		};
-	}
-
-	const geoObject =
-		data.response.GeoObjectCollection.featureMember[0].GeoObject;
-	const point = geoObject.Point?.pos.split(" ").map(Number); // Format: "longitude latitude"
-
-	return {
-		content: [
-			{
-				type: "text",
-				text: JSON.stringify(
-					{
-						location: point ? { lng: point[0], lat: point[1] } : null,
-						formatted_address: geoObject.metaDataProperty.GeocoderMetaData.text,
-						address_components:
-							geoObject.metaDataProperty.GeocoderMetaData.Address.Components,
-					},
-					null,
-					2,
-				),
-			},
-		],
-		isError: false,
-	};
+// Existing clients may send numbers as strings, which the server has always accepted.
+function numeric(value: unknown) {
+	return typeof value === "string" && value.trim() ? Number(value) : value;
 }
 
-async function handleRenderMap(
-	latitude: number,
-	longitude: number,
-	latitude_span: number,
-	longitude_span: number,
-	lang: string,
-	placemarks?: Array<{ latitude: number; longitude: number }>,
-) {
-	// Calculate bounds based on center and span
-	const ll = `${longitude},${latitude}`; // Center point (lon,lat)
-	const spn = `${longitude_span},${latitude_span}`; // Span (lon_span,lat_span)
-
-	const url = new URL(YANDEX_MAPS_STATIC_BASE_URL);
-	url.searchParams.append("ll", ll);
-	url.searchParams.append("spn", spn);
-	url.searchParams.append("l", "map"); // Default layer type
-	url.searchParams.append("lang", lang);
-	url.searchParams.append("apikey", YANDEX_MAPS_STATIC_API_KEY);
-
-	// Add placemarks if provided
-	if (placemarks && placemarks.length > 0) {
-		// Format: pt=lon1,lat1,pm2rdm~lon2,lat2,pm2rdm~...
-		const placemarksParam = placemarks
-			.map((mark) => `${mark.longitude},${mark.latitude},pm2rdm`)
-			.join("~");
-
-		url.searchParams.append("pt", placemarksParam);
+function coordinates(args: Args) {
+	const latitude = numeric(args.latitude);
+	const longitude = numeric(args.longitude);
+	if (!inRange(latitude, -90, 90) || !inRange(longitude, -180, 180)) {
+		throw new Error(
+			"Expected latitude in [-90, 90] and longitude in [-180, 180]",
+		);
 	}
+	return `${longitude},${latitude}`;
+}
 
+// Clients often send "" for unused optional fields. Nulls are dropped before dispatch.
+function addressQuery(args: Args) {
+	const parts: string[] = [];
+	for (const key of [
+		"house_number",
+		"street",
+		"district",
+		"city",
+		"state",
+		"country",
+	]) {
+		const value =
+			key === "house_number" && typeof args[key] === "number"
+				? String(args[key])
+				: args[key];
+		if (value === undefined || value === "") continue;
+		if (typeof value !== "string") throw new Error(`${key} must be a string`);
+		parts.push(value);
+	}
+	const { query = "" } = args;
+	if (typeof query !== "string") throw new Error("query must be a string");
+	if (query.trim()) {
+		if (parts.length)
+			throw new Error("Supply either query or address components, not both");
+		return query;
+	}
+	if (!parts.length) throw new Error("Supply query or address components");
+	return parts.join(", ");
+}
+
+// Error codes such as ENOTFOUND identify the cause without exposing the request URL.
+function fetchFailure(error: unknown) {
+	if (error instanceof SyntaxError) return "Yandex returned invalid JSON";
+	const code =
+		error instanceof Error && "code" in error ? error.code : undefined;
+	return typeof code === "string" && /^[A-Z][A-Z0-9_]*$/.test(code)
+		? `Yandex request failed (${code})`
+		: "Could not read the Yandex response";
+}
+
+// Do not forward upstream bodies or fetch exceptions, which may contain credentials.
+async function requestYandex<T>(
+	url: URL,
+	read: (response: Response) => Promise<T>,
+) {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), 15000);
 	try {
-		// Fetch the actual image data
-		const response = await fetch(url.toString());
-
+		const response = await fetch(url.toString(), { signal: controller.signal });
 		if (!response.ok) {
-			const errorText = await response.text();
-			return {
-				content: [
-					{
-						type: "text",
-						text: `Failed to fetch map image: ${response.status} ${response.statusText}\n${safeError(errorText)}`,
-					},
-				],
-				isError: true,
-			};
+			const reason =
+				response.status === 401 || response.status === 403
+					? "Check API key and permissions"
+					: response.status === 429
+						? "Rate limit or quota exceeded"
+						: response.status === 400
+							? "Request rejected. Check lang and the other parameters"
+							: response.status >= 500
+								? "Service unavailable"
+								: "Request rejected";
+			throw new MapsError(`Yandex ${response.status}: ${reason}`);
 		}
+		return await read(response);
+	} catch (error) {
+		if (error instanceof MapsError) throw error;
+		if (controller.signal.aborted)
+			throw new Error("Yandex request timed out after 15 seconds");
+		throw new Error(fetchFailure(error));
+	} finally {
+		clearTimeout(timer);
+		controller.abort();
+	}
+}
 
-		// Get the image as buffer
-		const arrayBuffer = await response.arrayBuffer();
-		const imageBuffer = Buffer.from(arrayBuffer);
+class MapsError extends Error {}
 
-		// Convert to base64 for transmission
-		const base64Data = imageBuffer.toString("base64");
-		const contentType = response.headers.get("content-type") || "image/png";
+function record(value: unknown): value is Args {
+	return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
-		// Return as proper MCP image content
+function parseAddress(member: unknown, includeMetadata: boolean) {
+	const geo = record(member) && member.GeoObject;
+	const meta =
+		record(geo) &&
+		record(geo.metaDataProperty) &&
+		geo.metaDataProperty.GeocoderMetaData;
+	if (
+		!record(geo) ||
+		!record(meta) ||
+		typeof meta.text !== "string" ||
+		!record(meta.Address) ||
+		!Array.isArray(meta.Address.Components) ||
+		!meta.Address.Components.every(
+			(component) =>
+				record(component) &&
+				typeof component.kind === "string" &&
+				typeof component.name === "string",
+		)
+	) {
+		throw new MapsError("Invalid address in Yandex response");
+	}
+	let location = null;
+	if (geo.Point != null) {
+		const pos = record(geo.Point) && geo.Point.pos;
+		const point =
+			typeof pos === "string" ? pos.trim().split(/\s+/).map(Number) : [];
+		if (
+			point.length !== 2 ||
+			!inRange(point[0], -180, 180) ||
+			!inRange(point[1], -90, 90)
+		) {
+			throw new MapsError("Invalid coordinates in Yandex response");
+		}
+		location = { lng: point[0], lat: point[1] };
+	}
+	return {
+		location,
+		formatted_address: meta.text,
+		address_components: meta.Address.Components,
+		...(includeMetadata &&
+			typeof meta.kind === "string" && { kind: meta.kind }),
+		...(includeMetadata &&
+			typeof meta.precision === "string" && { precision: meta.precision }),
+	};
+}
+
+function parseCandidates(members: unknown[], includeMetadata: boolean) {
+	const results: ReturnType<typeof parseAddress>[] = [];
+	let failure: MapsError | undefined;
+	for (const member of members) {
+		try {
+			results.push(parseAddress(member, includeMetadata));
+		} catch (error) {
+			if (!(error instanceof MapsError)) throw error;
+			failure ??= error;
+		}
+	}
+	if (failure && !results.length) throw failure;
+	if (failure)
+		console.error(
+			`Skipped ${members.length - results.length} malformed Yandex candidates`,
+		);
+	return results;
+}
+
+async function geocode(args: Args, lang: string, reverse: boolean) {
+	const limit = reverse || args.limit === undefined ? 1 : args.limit;
+	if (!inRange(limit, 1, 10) || !Number.isInteger(limit))
+		throw new Error("limit must be an integer from 1 to 10");
+	if (
+		args.include_metadata !== undefined &&
+		typeof args.include_metadata !== "boolean"
+	) {
+		throw new Error("include_metadata must be a boolean");
+	}
+	const url = new URL(YANDEX_MAPS_GEOCODER_BASE_URL);
+	url.search = new URLSearchParams({
+		geocode: reverse ? coordinates(args) : addressQuery(args),
+		format: "json",
+		results: String(limit),
+		...(lang && { lang }),
+		apikey: YANDEX_MAPS_API_KEY,
+	}).toString();
+	return requestYandex(url, async (response) => {
+		const data = await response.json();
+		const collection =
+			record(data) &&
+			record(data.response) &&
+			data.response.GeoObjectCollection;
+		if (!record(collection) || !Array.isArray(collection.featureMember)) {
+			throw new MapsError("Invalid Yandex geocoder response");
+		}
+		const results = parseCandidates(
+			collection.featureMember.slice(0, limit),
+			args.include_metadata === true,
+		);
+		if (!results.length)
+			throw new MapsError(
+				reverse
+					? "Reverse geocoding failed: No results found"
+					: "Geocoding failed: No results found",
+			);
+		const structuredContent = limit === 1 ? results[0] : { results };
 		return {
 			content: [
 				{
-					type: "image",
-					data: base64Data,
-					mimeType: contentType,
+					type: "text" as const,
+					text: JSON.stringify(structuredContent, null, 2),
 				},
+			],
+			structuredContent,
+			isError: false,
+		};
+	});
+}
+
+function marker(mark: unknown) {
+	if (!record(mark)) throw new Error("Expected a placemark object");
+	const color = mark.color ?? "red";
+	const number = mark.number ?? undefined;
+	if (typeof color !== "string" || !colors.has(color))
+		throw new Error("Unsupported placemark color");
+	if (
+		number !== undefined &&
+		(!inRange(number, 1, 99) || !Number.isInteger(number))
+	) {
+		throw new Error("Placemark number must be an integer from 1 to 99");
+	}
+	return `${coordinates(mark)},pm2${colors.get(color)}m${number ?? ""}`;
+}
+
+async function renderMap(args: Args, lang: string) {
+	const { latitude, longitude, placemarks = [] } = args;
+	const latitude_span = numeric(args.latitude_span);
+	const longitude_span = numeric(args.longitude_span);
+	if (!Array.isArray(placemarks) || placemarks.length > 100)
+		throw new Error("Expected up to 100 placemarks");
+	const url = new URL(YANDEX_MAPS_STATIC_BASE_URL);
+	// Omitting both ll and spn lets the Static API fit all markers to the viewport.
+	if (
+		[latitude, longitude, latitude_span, longitude_span].some(
+			(value) => value !== undefined,
+		)
+	) {
+		url.searchParams.set("ll", coordinates(args));
+		if (!inRange(latitude_span, 0, 180) || !inRange(longitude_span, 0, 360)) {
+			throw new Error(
+				"Supply non-negative latitude_span and longitude_span in degrees (maximum 180 and 360)",
+			);
+		}
+		url.searchParams.set("spn", `${longitude_span},${latitude_span}`);
+	} else if (!placemarks.length) {
+		throw new Error("Supply a complete viewport or at least one placemark");
+	}
+	url.searchParams.set("l", "map");
+	if (lang) url.searchParams.set("lang", lang);
+	url.searchParams.set("apikey", YANDEX_MAPS_STATIC_API_KEY);
+	if (placemarks.length)
+		url.searchParams.set("pt", placemarks.map(marker).join("~"));
+	return requestYandex(url, async (response) => {
+		const mimeType = response.headers.get("content-type") || "image/png";
+		if (!/^image\/(png|jpeg)(;|$)/i.test(mimeType))
+			throw new MapsError("Expected a Yandex map image");
+		const image = Buffer.from(await response.arrayBuffer());
+		if (!image.length) throw new MapsError("Empty Yandex map image");
+		return {
+			content: [
+				{ type: "image" as const, data: image.toString("base64"), mimeType },
 			],
 			isError: false,
 		};
-	} catch (error) {
-		return {
-			content: [
-				{
-					type: "text",
-					text: `Error rendering map: ${safeError(error)}`,
-				},
-			],
-			isError: true,
-		};
-	}
+	});
 }
 
 // Server setup
@@ -490,81 +518,26 @@ function createMCPServer() {
 
 	server.setRequestHandler(CallToolRequestSchema, async (request) => {
 		try {
-			switch (request.params.name) {
-				case "maps_geocode": {
-					const { country, lang, state, city, district, street, house_number } =
-						request.params.arguments as {
-							country: string;
-							lang: string;
-							state?: string;
-							city?: string;
-							district?: string;
-							street?: string;
-							house_number?: string;
-						};
-					return await handleGeocode(
-						country,
-						lang,
-						state,
-						city,
-						district,
-						street,
-						house_number,
-					);
-				}
-
-				case "maps_reverse_geocode": {
-					const { latitude, longitude, lang } = request.params.arguments as {
-						latitude: number;
-						longitude: number;
-						lang: string;
-					};
-					return await handleReverseGeocode(latitude, longitude, lang);
-				}
-
-				case "maps_render": {
-					const {
-						latitude,
-						longitude,
-						latitude_span,
-						longitude_span,
-						lang,
-						placemarks,
-					} = request.params.arguments as {
-						latitude: number;
-						longitude: number;
-						latitude_span: number;
-						longitude_span: number;
-						lang: string;
-						placemarks?: Array<{ latitude: number; longitude: number }>;
-					};
-					return await handleRenderMap(
-						latitude,
-						longitude,
-						latitude_span,
-						longitude_span,
-						lang,
-						placemarks,
-					);
-				}
-
-				default:
-					return {
-						content: [
-							{
-								type: "text",
-								text: `Unknown tool: ${request.params.name}`,
-							},
-						],
-						isError: true,
-					};
-			}
+			const { name, arguments: input = {} } = request.params;
+			const args: Args = Object.fromEntries(
+				Object.entries(input).filter(([, value]) => value !== null),
+			);
+			if (!MAPS_TOOLS.some((tool) => tool.name === name))
+				throw new Error(`Unknown tool: ${name}`);
+			// The schema requires lang, but older clients may omit it and get Yandex's default.
+			const { lang = "" } = args;
+			if (typeof lang !== "string") throw new Error("lang must be a string");
+			if (name === "maps_render") return await renderMap(args, lang.trim());
+			return await geocode(args, lang.trim(), name === "maps_reverse_geocode");
 		} catch (error) {
 			return {
 				content: [
 					{
 						type: "text",
-						text: `Error: ${safeError(error)}`,
+						text:
+							error instanceof MapsError
+								? safeError(error)
+								: `Error: ${safeError(error)}`,
 					},
 				],
 				isError: true,
