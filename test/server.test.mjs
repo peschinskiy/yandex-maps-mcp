@@ -51,7 +51,7 @@ test("stdio preserves handshake, tool names, response shapes and protects keys",
 	const send = stdio(t);
 	const info = await send("initialize", init);
 	assert.equal(info.protocolVersion, init.protocolVersion);
-	assert.equal(info.serverInfo.version, "0.2.2");
+	assert.equal(info.serverInfo.version, "0.3.0");
 	assert.deepEqual(
 		(await send("tools/list")).tools.map((tool) => tool.name),
 		names,
