@@ -22,6 +22,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: test "$TAG" = "$(node -p "require('./package.json').version")"
       - run: npm ci
+      - run: npm run check
       - run: npm test
       - run: npm pack --dry-run
 

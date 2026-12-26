@@ -20,7 +20,10 @@
     "prepare": "npm run build",
     "watch": "tsc --watch",
     "test": "npm run build && node --test test/*.test.mjs",
-    "test:e2e": "npm run build && node test/live.mjs"
+    "test:e2e": "npm run build && node test/live.mjs",
+    "lint": "biome lint index.ts test",
+    "format": "biome format --write index.ts test",
+    "check": "biome check index.ts test && tsc --noEmit"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.20",
@@ -29,6 +32,7 @@
     "node-fetch": "^3.3.2"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "shx": "^0.3.4",
     "typescript": "^5.6.2"
   },

@@ -115,6 +115,9 @@ For a local build, use `node` as the client command and the absolute path to
 
 ### Tests
 
+Run `npm run check` to check formatting, imports, lint rules and TypeScript types.
+Use `npm run lint` for linting alone and `npm run format` to format the server and tests.
+
 Run `npm test` for offline regression tests. With both API keys exported,
 `npm run test:e2e` starts the local server over stdio and calls all three tools.
 Use `npm run test:e2e -- --http` to test an already running local HTTP server
